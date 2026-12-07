@@ -90,5 +90,6 @@ jobs:
       - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: "4.14"
+      - run: sudo apt-get update && sudo apt-get install -y libgtk2.0-dev  # lablgtk, needed by opam's proverif
       - run: opam install -y proverif
       - run: opam exec -- bash formal/run_proverif.sh

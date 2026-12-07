@@ -676,7 +676,10 @@ def test_udp_forged_response_does_not_abort_handshake():
         srv = await U.UDPEndpoint.create(("127.0.0.1", 0), server_keys=SERVER)
         cli = await U.UDPEndpoint.create(("127.0.0.1", 0))
         task = asyncio.ensure_future(cli.connect(srv.local_addr, SERVER.public_key, timeout=3))
-        await asyncio.sleep(0)
+        for _ in range(500):  # wait until connect() has registered the handshake
+            if cli._pending:
+                break
+            await asyncio.sleep(0.001)
         hs_id = next(iter(cli._pending))
         # forged Reject and garbage msg2 from the server's address arrive first
         cli._complete(bytes([0x7F, 1, 1, 1, 0x10]), hs_id, srv.local_addr)
@@ -735,11 +738,15 @@ def test_key_save_is_private_atomic_and_does_not_follow_symlinks(tmp_path):
     os.chmod(p, 0o644)
     assert keygen([str(p)]) == 1  # exists, no --force
     assert keygen([str(p), "--force"]) == 0
-    assert stat.S_IMODE(os.stat(p).st_mode) == 0o600
+    if os.name == "posix":  # Windows has no POSIX permission bits
+        assert stat.S_IMODE(os.stat(p).st_mode) == 0o600
     victim = tmp_path / "victim"
     victim.write_text("do not touch")
     link = tmp_path / "link.key"
-    link.symlink_to(victim)
+    try:
+        link.symlink_to(victim)
+    except OSError:
+        pytest.skip("creating symlinks is not permitted here (Windows without privilege)")
     with pytest.raises(FileExistsError):
         PrivateKey.generate().save(link)
     PrivateKey.generate().save(link, overwrite=True)

@@ -65,7 +65,8 @@ def test_context_limits():
 def test_save_load(tmp_path: Path):
     key = generate_signing_key()
     key.save(tmp_path / "s.key")
-    assert (tmp_path / "s.key").stat().st_mode & 0o777 == 0o600
+    if os.name == "posix":  # Windows has no POSIX permission bits
+        assert (tmp_path / "s.key").stat().st_mode & 0o777 == 0o600
     sig = sign(load_signing_key(tmp_path / "s.key"), b"d")
     verify(load_verify_key(tmp_path / "s.key.pub"), sig, b"d")
     verify(load_verify_key(key.public_key.to_text()), sig, b"d")
