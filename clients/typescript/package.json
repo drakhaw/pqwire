@@ -3,17 +3,52 @@
   "license": "GPL-3.0-only",
   "version": "1.0.0",
   "description": "TypeScript client for pqwire: X-Wing / QSF hybrid post-quantum handshake and HTTP encryption (browser + Node)",
+  "keywords": [
+    "post-quantum",
+    "pqc",
+    "ml-kem",
+    "x-wing",
+    "hybrid",
+    "encryption",
+    "fetch",
+    "pqwire"
+  ],
+  "author": "drakhaw <dimas@wisnu.im>",
+  "homepage": "https://github.com/drakhaw/pqwire/tree/main/clients/typescript#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/drakhaw/pqwire.git",
+    "directory": "clients/typescript"
+  },
+  "bugs": {
+    "url": "https://github.com/drakhaw/pqwire/issues"
+  },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
-  "files": ["dist", "src", "README.md"],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "build": "tsc -p .",
     "pretest": "npm run build",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\"",
+    "postpack": "node -e \"require('fs').rmSync('LICENSE',{force:true})\"",
+    "prepublishOnly": "npm test"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "@noble/ciphers": "2.4.0",
     "@noble/curves": "2.4.0",
@@ -22,5 +57,9 @@
   },
   "devDependencies": {
     "typescript": "5.9.3"
+  },
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
   }
 }
