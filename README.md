@@ -2,6 +2,8 @@
 
 [![PyPI](https://img.shields.io/pypi/v/pqwire)](https://pypi.org/project/pqwire/)
 [![CI](https://github.com/drakhaw/pqwire/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/drakhaw/pqwire/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/pypi/pyversions/pqwire)](https://pypi.org/project/pqwire/)
+[![License](https://img.shields.io/pypi/l/pqwire)](LICENSE)
 
 Hybrid post-quantum encryption for Python APIs, VPN-style UDP tunnels, WebSockets, files
 and any byte stream, with a TypeScript client. Classical ECDH and ML-KEM are combined with
