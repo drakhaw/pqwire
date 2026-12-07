@@ -674,6 +674,10 @@ def test_udp_rate_limit_keys_ipv6_by_64():
 def test_udp_forged_response_does_not_abort_handshake():
     async def main():
         srv = await U.UDPEndpoint.create(("127.0.0.1", 0), server_keys=SERVER)
+        # hold the server's input so the forged replies below always arrive first
+        held: list = []
+        deliver = srv.datagram_received
+        srv.datagram_received = lambda data, addr: held.append((data, addr))
         cli = await U.UDPEndpoint.create(("127.0.0.1", 0))
         task = asyncio.ensure_future(cli.connect(srv.local_addr, SERVER.public_key, timeout=3))
         for _ in range(500):  # wait until connect() has registered the handshake
@@ -684,6 +688,9 @@ def test_udp_forged_response_does_not_abort_handshake():
         # forged Reject and garbage msg2 from the server's address arrive first
         cli._complete(bytes([0x7F, 1, 1, 1, 0x10]), hs_id, srv.local_addr)
         cli._complete(b"\x02" + os.urandom(50), hs_id, srv.local_addr)
+        srv.datagram_received = deliver  # now let the real handshake through
+        for data, addr in held:
+            deliver(data, addr)
         peer = await task
         assert peer is not None and cli.stats["bad_response"] == 1
         cli.close()
