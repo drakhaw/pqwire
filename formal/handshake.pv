@@ -1,0 +1,224 @@
+(* ProVerif model of the pqwire handshake (pqwire/handshake.py).
+
+   Run:  ./formal/run_proverif.sh      (or: proverif formal/handshake.pv)
+   Expected: every query "is true".
+
+   Modelled
+   * msg1 header (type, version, suite, flags) and kid hashed into the transcript,
+     so a changed version / suite / FS bit / client-auth bit breaks the handshake
+     (the auth queries require both sides to agree on the header).
+   * Both modes: forward secrecy (ephemeral KEM key) and no forward secrecy (16-byte
+     server random instead), each with client authentication; and the anonymous mode
+     (forward secrecy, no client key: the default) for secrecy and server authentication.
+   * The MSG2 type byte in the msg2 transcript.
+   * Separate i2r / r2i traffic keys.
+   * Client identity: the server treats the client as authenticated only after the
+     client's first record decrypts (ServerConfirmed), never at msg1. The claimed
+     client id in msg1 is not authenticated (see Session.claimed_peer_kid).
+
+   Not modelled
+   * The hybrid KEM is one ideal IND-CCA KEM. The hybrid argument (secure if EITHER
+     ML-KEM or ECDH holds) is a property of the X-Wing / QSF combiner.
+   * HKDF, SHA-256 and the AEAD are ideal. Key ids are injective here (64-bit in code).
+   * 0-RTT data in msg1: replayable and not forward secret by design.
+   * The record layer (nonces, epochs, ratchet) and the HTTP ticket mapping.
+   * The client only talks to the honest server key (pinned key). The attacker may
+     register its own client keys (Corrupt events) and, in phase 1, learns BOTH
+     long-term private keys (forward secrecy test).
+*)
+
+free c: channel.
+
+type skey.
+type pkey.
+type key.
+type ct.
+type nonce.
+
+(* ---- KEM ---- *)
+fun kempk(skey): pkey.
+fun kemct(pkey, nonce): ct.
+fun kemss(pkey, nonce): key [private].
+reduc forall sk: skey, r: nonce; kemdec(sk, kemct(kempk(sk), r)) = kemss(kempk(sk), r).
+(* the encapsulator knows r, so it can compute the secret *)
+reduc forall pk: pkey, r: nonce; encss(pk, r) = kemss(pk, r).
+
+(* ---- KDF / hash / AEAD ---- *)
+fun mix(key, key): key.
+fun kdf(key, bitstring): key.
+fun h(bitstring): bitstring.
+fun kid_of(pkey): bitstring.
+fun aenc(key, bitstring, bitstring): bitstring.
+reduc forall k: key, ad: bitstring, m: bitstring; adec(k, ad, aenc(k, ad, m)) = m.
+
+const ck0: key.
+const hs1, hs2, master_l, final_l, i2r, r2i, empty, okmsg, msg2_type: bitstring.
+(* msg1 headers the honest client sends: type | version | suite | flags *)
+const hdr_fs, hdr_nofs, hdr_anon: bitstring.
+const anon: pkey.  (* stands for "no client key" in the events *)
+
+free secretC: bitstring [private].
+free secretS: bitstring [private].
+free secretA: bitstring [private].  (* sent by an anonymous client *)
+
+table clients(bitstring, pkey).
+
+event ClientAccept(bitstring, pkey, pkey, key).
+event ServerAccept(bitstring, pkey, pkey, key).
+event ServerConfirmed(bitstring, pkey, pkey, key).
+event Corrupt(pkey).
+
+(* Secrecy of data sent under FS session keys, also after both long-term keys leak
+   in phase 1 (forward secrecy). *)
+query attacker(secretC).
+query attacker(secretS).
+query attacker(secretA).
+
+(* Server authentication and downgrade resistance: a client that accepts a session
+   key agreed it with the real server, for the same client and the same header. *)
+query hd: bitstring, pS: pkey, pC: pkey, m: key;
+  event(ClientAccept(hd, pS, pC, m)) ==> event(ServerAccept(hd, pS, pC, m)).
+
+(* Client authentication, confirmed by the first record, one confirmation per client
+   session (no replay), unless the client key belongs to the attacker. *)
+query hd: bitstring, pS: pkey, pC: pkey, m: key;
+  inj-event(ServerConfirmed(hd, pS, pC, m)) ==> inj-event(ClientAccept(hd, pS, pC, m))
+  || event(Corrupt(pC)).
+
+(* ---------------------------------------------------------------- FS mode *)
+
+let ClientFS(skC: skey, pkS: pkey) =
+  new r1: nonce;
+  let ct_s = kemct(pkS, r1) in
+  new eph: skey;
+  let epk = kempk(eph) in
+  let ck1 = mix(ck0, encss(pkS, r1)) in
+  let h1 = h((hdr_fs, kid_of(pkS), ct_s, epk)) in
+  let enc1 = aenc(kdf(ck1, (hs1, h1)), h1, kid_of(kempk(skC))) in
+  out(c, (hdr_fs, kid_of(pkS), ct_s, epk, enc1));
+  in(c, (ct_e: ct, ct_c: ct, enc2: bitstring));
+  let ck2 = mix(mix(ck1, kemdec(eph, ct_e)), kemdec(skC, ct_c)) in
+  let h2 = h((h((h1, enc1)), msg2_type, ct_e, ct_c)) in
+  if adec(kdf(ck2, (hs2, h2)), h2, enc2) = empty then
+  let ms = kdf(ck2, (master_l, h((h2, final_l)))) in
+  event ClientAccept(hdr_fs, pkS, kempk(skC), ms);
+  out(c, aenc(kdf(ms, i2r), empty, okmsg));
+  out(c, aenc(kdf(ms, i2r), (i2r, empty), secretC)).
+
+let ServerFS(skS: skey, pkHonest: pkey) =
+  let pkS = kempk(skS) in
+  in(c, (hd: bitstring, =kid_of(pkS), ct_s: ct, epk: pkey, enc1: bitstring));
+  let ck1 = mix(ck0, kemdec(skS, ct_s)) in
+  let h1 = h((hd, kid_of(pkS), ct_s, epk)) in
+  let cid = adec(kdf(ck1, (hs1, h1)), h1, enc1) in
+  get clients(=cid, pkC) in
+  new r2: nonce;
+  new r3: nonce;
+  let ct_e = kemct(epk, r2) in
+  let ct_c = kemct(pkC, r3) in
+  let ck2 = mix(mix(ck1, encss(epk, r2)), encss(pkC, r3)) in
+  let h2 = h((h((h1, enc1)), msg2_type, ct_e, ct_c)) in
+  let ms = kdf(ck2, (master_l, h((h2, final_l)))) in
+  event ServerAccept(hd, pkS, pkC, ms);
+  out(c, (ct_e, ct_c, aenc(kdf(ck2, (hs2, h2)), h2, empty)));
+  in(c, rec: bitstring);
+  if adec(kdf(ms, i2r), empty, rec) = okmsg then
+  event ServerConfirmed(hd, pkS, pkC, ms);
+  if pkC = pkHonest then
+  out(c, aenc(kdf(ms, r2i), empty, secretS)).
+
+(* ---------------------------------------------------------------- no-FS mode
+   No ephemeral key; a fresh server random keeps a replayed msg1 from recreating a
+   session. Data is not forward secret here, so only authentication is queried. *)
+
+let ClientNoFS(skC: skey, pkS: pkey) =
+  new r1: nonce;
+  let ct_s = kemct(pkS, r1) in
+  let ck1 = mix(ck0, encss(pkS, r1)) in
+  let h1 = h((hdr_nofs, kid_of(pkS), ct_s)) in
+  let enc1 = aenc(kdf(ck1, (hs1, h1)), h1, kid_of(kempk(skC))) in
+  out(c, (hdr_nofs, kid_of(pkS), ct_s, enc1));
+  in(c, (ct_c: ct, srand: bitstring, enc2: bitstring));
+  let ck2 = mix(ck1, kemdec(skC, ct_c)) in
+  let h2 = h((h((h1, enc1)), msg2_type, ct_c, srand)) in
+  if adec(kdf(ck2, (hs2, h2)), h2, enc2) = empty then
+  let ms = kdf(ck2, (master_l, h((h2, final_l)))) in
+  event ClientAccept(hdr_nofs, pkS, kempk(skC), ms);
+  out(c, aenc(kdf(ms, i2r), empty, okmsg)).
+
+let ServerNoFS(skS: skey) =
+  let pkS = kempk(skS) in
+  in(c, (hd: bitstring, =kid_of(pkS), ct_s: ct, enc1: bitstring));
+  let ck1 = mix(ck0, kemdec(skS, ct_s)) in
+  let h1 = h((hd, kid_of(pkS), ct_s)) in
+  let cid = adec(kdf(ck1, (hs1, h1)), h1, enc1) in
+  get clients(=cid, pkC) in
+  new r3: nonce;
+  new srand: bitstring;
+  let ct_c = kemct(pkC, r3) in
+  let ck2 = mix(ck1, encss(pkC, r3)) in
+  let h2 = h((h((h1, enc1)), msg2_type, ct_c, srand)) in
+  let ms = kdf(ck2, (master_l, h((h2, final_l)))) in
+  event ServerAccept(hd, pkS, pkC, ms);
+  out(c, (ct_c, srand, aenc(kdf(ck2, (hs2, h2)), h2, empty)));
+  in(c, rec: bitstring);
+  if adec(kdf(ms, i2r), empty, rec) = okmsg then
+  event ServerConfirmed(hd, pkS, pkC, ms).
+
+(* ---------------------------------------------------------------- anonymous mode
+   FS, no client authentication (the default): the client authenticates the server and
+   its data stays secret, also after the server key leaks. *)
+
+let ClientAnon(pkS: pkey) =
+  new r1: nonce;
+  let ct_s = kemct(pkS, r1) in
+  new eph: skey;
+  let epk = kempk(eph) in
+  let ck1 = mix(ck0, encss(pkS, r1)) in
+  let h1 = h((hdr_anon, kid_of(pkS), ct_s, epk)) in
+  let enc1 = aenc(kdf(ck1, (hs1, h1)), h1, empty) in
+  out(c, (hdr_anon, kid_of(pkS), ct_s, epk, enc1));
+  in(c, (ct_e: ct, enc2: bitstring));
+  let ck2 = mix(ck1, kemdec(eph, ct_e)) in
+  let h2 = h((h((h1, enc1)), msg2_type, ct_e)) in
+  if adec(kdf(ck2, (hs2, h2)), h2, enc2) = empty then
+  let ms = kdf(ck2, (master_l, h((h2, final_l)))) in
+  event ClientAccept(hdr_anon, pkS, anon, ms);
+  out(c, aenc(kdf(ms, i2r), (i2r, empty), secretA)).
+
+let ServerAnon(skS: skey) =
+  let pkS = kempk(skS) in
+  in(c, (hd: bitstring, =kid_of(pkS), ct_s: ct, epk: pkey, enc1: bitstring));
+  let ck1 = mix(ck0, kemdec(skS, ct_s)) in
+  let h1 = h((hd, kid_of(pkS), ct_s, epk)) in
+  if adec(kdf(ck1, (hs1, h1)), h1, enc1) = empty then
+  new r2: nonce;
+  let ct_e = kemct(epk, r2) in
+  let ck2 = mix(ck1, encss(epk, r2)) in
+  let h2 = h((h((h1, enc1)), msg2_type, ct_e)) in
+  let ms = kdf(ck2, (master_l, h((h2, final_l)))) in
+  event ServerAccept(hd, pkS, anon, ms);
+  out(c, (ct_e, aenc(kdf(ck2, (hs2, h2)), h2, empty))).
+
+let RegisterAttackerClient =
+  new skE: skey;
+  event Corrupt(kempk(skE));
+  insert clients(kid_of(kempk(skE)), kempk(skE));
+  out(c, skE).
+
+process
+  new skS: skey;
+  new skC: skey;
+  out(c, kempk(skS));
+  out(c, kempk(skC));
+  insert clients(kid_of(kempk(skC)), kempk(skC));
+  (
+    (!ClientFS(skC, kempk(skS)))
+  | (!ServerFS(skS, kempk(skC)))
+  | (!ClientNoFS(skC, kempk(skS)))
+  | (!ServerNoFS(skS))
+  | (!ClientAnon(kempk(skS)))
+  | (!ServerAnon(skS))
+  | (!RegisterAttackerClient)
+  | (phase 1; out(c, (skS, skC)))
+  )

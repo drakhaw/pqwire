@@ -1,0 +1,35 @@
+#!/usr/sbin/nft -f
+# Rate-limit PQC handshake requests per source before they reach the VPN endpoint.
+# Only handshake request fragments (first payload byte 0x01) are limited;
+# data packets (0x04) pass untouched.
+# Load: sudo nft -f deploy/nftables-pqc-udp.nft   (check first: sudo nft -c -f ...)
+#
+# Per-source state lives in sets whose entries expire, so the sets never stay full. If a
+# set does fill up (a flood from >65k sources), the per-source rule cannot add the new
+# source; the global limit below still caps handshake packets in total.
+
+table inet pqc_udp {
+    set pqc_hs4 {
+        type ipv4_addr
+        size 65535
+        flags dynamic,timeout
+        timeout 10s
+    }
+    set pqc_hs6 {
+        type ipv6_addr
+        size 65535
+        flags dynamic,timeout
+        timeout 10s
+    }
+
+    chain input {
+        type filter hook input priority filter; policy accept;
+
+        # @th,64,8 = first byte after the 8-byte UDP header
+        udp dport 51900 @th,64,8 0x01 update @pqc_hs4 { ip saddr limit rate over 20/second burst 40 packets } drop
+        # IPv6: limit per /64, since one host usually controls a whole /64
+        udp dport 51900 @th,64,8 0x01 update @pqc_hs6 { ip6 saddr and ffff:ffff:ffff:ffff:: limit rate over 20/second burst 40 packets } drop
+        # backstop for all sources together (covers a full set)
+        udp dport 51900 @th,64,8 0x01 limit rate over 5000/second burst 10000 packets drop
+    }
+}

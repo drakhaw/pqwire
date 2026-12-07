@@ -1,0 +1,64 @@
+[build-system]
+requires = ["setuptools>=77"]  # 77+: PEP 639 license expression
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pqwire"
+version = "1.0.0"
+description = "Hybrid post-quantum encryption (X-Wing / QSF: ECDH + ML-KEM) for APIs, VPNs, files and any transport"
+readme = "README.md"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+authors = [{ name = "drakhaw", email = "dimas@wisnu.im" }]
+requires-python = ">=3.10"
+keywords = ["post-quantum", "ml-kem", "x-wing", "hpke", "hybrid", "fastapi", "encryption", "vpn"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Security :: Cryptography",
+  "Framework :: FastAPI",
+  "Typing :: Typed",
+]
+dependencies = ["cryptography>=50"]  # 50+: fixes bundled-OpenSSL and X.509/PKCS#7 advisories
+
+[project.optional-dependencies]
+fastapi = ["fastapi>=0.110", "httpx>=0.27"]
+wsgi = ["httpx>=0.27"]
+websocket = ["websockets>=13"]
+prometheus = ["prometheus_client>=0.20"]
+oqs = ["liboqs-python>=0.14"]
+dev = [
+  "pytest>=9.0.3", "hypothesis>=6", "fastapi>=0.110", "httpx>=0.27", "uvicorn>=0.30", "flask>=3.1.3",
+  "websockets>=13", "prometheus_client>=0.20", "pyhpke>=0.6", "mypy>=1.10", "pyflakes", "bandit",
+]
+
+[project.scripts]
+pqwire-keygen = "pqwire.cli:main"
+pqwire-manifest = "pqwire.cli:manifest_main"
+pqwire-encrypt = "pqwire.cli:encrypt_main"
+pqwire-decrypt = "pqwire.cli:decrypt_main"
+
+[project.urls]
+Documentation = "https://github.com/drakhaw/pqwire#readme"
+Security = "https://github.com/drakhaw/pqwire/blob/main/SECURITY.md"
+
+[tool.setuptools.packages.find]
+include = ["pqwire*"]
+
+[tool.setuptools.package-data]
+pqwire = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.10"
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true

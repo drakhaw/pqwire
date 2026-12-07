@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Interop deps (independent JS implementations)
+        run: |
+          npm ci --prefix interop --ignore-scripts
+          npm ci --prefix clients/typescript --ignore-scripts
+          npm run build --prefix clients/typescript
+      - name: Tests (incl. vectors, interop, TS live client)
+        run: python -m pytest -q
+      - name: Test vectors
+        run: |
+          python -m pqwire.vectors verify vectors/pqch-v1.json
+          node interop/verify_vectors.mjs vectors/pqch-v1.json
+
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -e ".[dev]"
+      - name: Types
+        run: mypy pqwire
+      - name: Lint
+        run: python -m pyflakes pqwire tests
+      - name: Security scan
+        run: bandit -q -r pqwire
+      - name: Deep fuzzing
+        run: FUZZ_EXAMPLES=5000 python -m pytest -q tests/test_fuzz.py
+      - name: TypeScript vectors
+        run: |
+          npm ci --prefix clients/typescript --ignore-scripts
+          npm run build --prefix clients/typescript
+          npm test --prefix clients/typescript
+
+  hqc-experimental:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build liboqs with HQC
+        run: |
+          sudo apt-get install -y ninja-build
+          # liboqs 0.16 = HQC 2025-08-22 spec ("HQC-1", KEM id 0x9); keep in step with liboqs-python
+          git clone --depth 1 -b 0.16.0 https://github.com/open-quantum-safe/liboqs.git
+          cmake -S liboqs -B liboqs/build -GNinja -DBUILD_SHARED_LIBS=ON -DOQS_BUILD_ONLY_LIB=ON \
+            -DOQS_MINIMAL_BUILD="KEM_hqc_1;KEM_ml_kem_768" \
+            -DCMAKE_INSTALL_PREFIX=$HOME/oqs
+          ninja -C liboqs/build install
+      - run: python -m pip install -e ".[dev,oqs]"
+      - run: python -m pytest -q tests/test_oqs_backend.py
+        env:
+          OQS_INSTALL_PATH: /home/runner/oqs
+          LD_LIBRARY_PATH: /home/runner/oqs/lib
+
+  proverif:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "4.14"
+      - run: opam install -y proverif
+      - run: opam exec -- bash formal/run_proverif.sh

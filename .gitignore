@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# Test and tool caches
+.pytest_cache/
+.hypothesis/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.sarif
+codeql-db/
+
+# Node / TypeScript
+node_modules/
+clients/typescript/dist/
+*.tsbuildinfo
+npm-debug.log*
+
+# Secrets and local data: never commit private keys or env files
+*.key
+*.pem
+.env
+.env.*
+!.env.example
+*.serial
+*.pqc
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
