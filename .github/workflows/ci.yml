@@ -121,8 +121,12 @@ jobs:
         run: ./deploy/verify_hybrid_tls.sh api.example.com 443 /opt/nginx-pq/bin/openssl
       - name: Unknown host names are refused
         run: |
-          ! echo | /opt/nginx-pq/bin/openssl s_client -connect 127.0.0.1:443 -servername other.example \
-            -groups X25519MLKEM768 2>&1 | grep -q "Negotiated TLS1.3 group"
+          if out=$(echo | /opt/nginx-pq/bin/openssl s_client -connect 127.0.0.1:443 \
+                   -servername other.example -groups X25519MLKEM768 2>&1); then
+            echo "FAIL handshake for an unknown host name succeeded"; echo "$out"; exit 1
+          fi
+          echo "$out" | grep -iE "alert|error" | head -2
+          echo "PASS unknown host names are refused"
       - if: failure()
         run: cat app.log || true
 
