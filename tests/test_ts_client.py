@@ -52,7 +52,7 @@ def test_typescript_client_live(mutual):
         nenv = {**os.environ, "PQC_URL": url, "PQC_PUBKEY": server.public_key.to_text()}
         if client:
             nenv["PQC_CLIENT_KEY"] = client.to_text()
-        r = subprocess.run(["node", "--test", "test/live.test.mjs"], cwd=TS, env=nenv,
+        r = subprocess.run(["node", "--test", "--test-reporter=tap", "test/live.test.mjs"], cwd=TS, env=nenv,
                            capture_output=True, text=True, timeout=60)
         assert r.returncode == 0 and "# fail 0" in r.stdout and "# skipped 0" in r.stdout, r.stdout + r.stderr
     finally:
