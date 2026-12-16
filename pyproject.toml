@@ -35,7 +35,7 @@ prometheus = ["prometheus_client>=0.20"]
 oqs = ["liboqs-python>=0.14"]
 dev = [
   "pytest>=9.0.3", "hypothesis>=6", "fastapi>=0.110", "httpx>=0.27", "uvicorn>=0.30", "flask>=3.1.3",
-  "websockets>=13", "prometheus_client>=0.20", "pyhpke>=0.6", "mypy>=1.10", "pyflakes", "bandit",
+  "websockets>=13", "prometheus_client>=0.20", "pyhpke>=0.6", "mypy>=1.10", "pyflakes", "bandit", "coverage>=7",
 ]
 
 [project.scripts]
@@ -56,6 +56,12 @@ pqwire = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["pqwire"]
+
+[tool.coverage.report]
+fail_under = 89  # measured 89.1%; raise it as tests are added
 
 [tool.mypy]
 python_version = "3.10"

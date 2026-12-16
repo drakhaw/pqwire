@@ -17,11 +17,11 @@ jobs:
         python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: "22"
       - name: Install
@@ -41,8 +41,8 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.13"
       - run: python -m pip install -e ".[dev]"
@@ -54,18 +54,28 @@ jobs:
         run: bandit -q -r pqwire
       - name: Deep fuzzing
         run: FUZZ_EXAMPLES=5000 python -m pytest -q tests/test_fuzz.py
+      - name: Semgrep
+        run: |
+          python -m pip install semgrep
+          semgrep scan --error --metrics=off --config p/python --config p/javascript \
+            --config p/typescript --config p/secrets --config p/nginx --config p/github-actions
       - name: TypeScript vectors
         run: |
           npm ci --prefix clients/typescript --ignore-scripts
           npm run build --prefix clients/typescript
           npm test --prefix clients/typescript
+      - name: Coverage (fails below fail_under in pyproject.toml)
+        run: |
+          npm ci --prefix interop --ignore-scripts
+          python -m coverage run -m pytest -q
+          python -m coverage report
 
   hqc-experimental:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.13"
       - name: Build liboqs with HQC
@@ -83,11 +93,44 @@ jobs:
           OQS_INSTALL_PATH: /home/runner/oqs
           LD_LIBRARY_PATH: /home/runner/oqs/lib
 
+  nginx:
+    # Builds nginx + OpenSSL 3.5 with deploy/build_nginx_openssl35.sh and runs
+    # deploy/verify_hybrid_tls.sh against deploy/nginx-hybrid-tls.conf.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Build nginx with OpenSSL 3.5
+        run: |
+          sudo apt-get update && sudo apt-get install -y build-essential libpcre2-dev zlib1g-dev
+          ./deploy/build_nginx_openssl35.sh
+      - name: Start the example app behind nginx
+        run: |
+          python -m pip install -e ".[fastapi]" uvicorn
+          (cd examples && nohup uvicorn fastapi_server:app --host 127.0.0.1 --port 8000 > ../app.log 2>&1 &)
+          sudo mkdir -p /etc/ssl/api
+          sudo openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
+            -subj /CN=api.example.com -keyout /etc/ssl/api/privkey.pem -out /etc/ssl/api/fullchain.pem
+          echo "127.0.0.1 api.example.com" | sudo tee -a /etc/hosts
+          printf 'events {}\nhttp { include %s/deploy/nginx-hybrid-tls.conf; }\n' "$PWD" > nginx-ci.conf
+          sudo /opt/nginx-pq/sbin/nginx -t -c "$PWD/nginx-ci.conf"
+          sudo /opt/nginx-pq/sbin/nginx -c "$PWD/nginx-ci.conf"
+      - name: Verify hybrid TLS
+        run: ./deploy/verify_hybrid_tls.sh api.example.com 443 /opt/nginx-pq/bin/openssl
+      - name: Unknown host names are refused
+        run: |
+          ! echo | /opt/nginx-pq/bin/openssl s_client -connect 127.0.0.1:443 -servername other.example \
+            -groups X25519MLKEM768 2>&1 | grep -q "Negotiated TLS1.3 group"
+      - if: failure()
+        run: cat app.log || true
+
   proverif:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: ocaml/setup-ocaml@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6  # v3.9.1
         with:
           ocaml-compiler: "4.14"
       - run: sudo apt-get update && sudo apt-get install -y libgtk2.0-dev  # lablgtk, needed by opam's proverif
