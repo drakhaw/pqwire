@@ -135,11 +135,13 @@ def test_replay_rejected():
 
 
 def test_expired_ticket_triggers_rehandshake():
-    app, _ = make_app(ticket_ttl=1)
+    # ttl 3, not 1: expiry is int(now) + ttl, so a 1 s ticket can expire within
+    # milliseconds and the retry after the 401 would race it on a slow runner
+    app, _ = make_app(ticket_ttl=3)
     c, spy = client_for(app)
-    c.get("/items/a")
     c._transport.crypto.refresh_margin = 0
-    time.sleep(2.1)
+    c.get("/items/a")
+    time.sleep(3.1)
     # force the client to use the stale ticket to exercise the server-side 401 path
     import dataclasses
     crypto = c._transport.crypto
