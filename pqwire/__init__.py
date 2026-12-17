@@ -19,7 +19,7 @@ from .sealed import open_sealed, seal
 from .session import Session
 from .suites import DEFAULT_SUITE, AEADId, KEMId, Suite
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 __all__ = [
     "AEADId", "DEFAULT_SUITE", "DecryptError", "HandshakeError", "HandshakeRequest", "Initiator",

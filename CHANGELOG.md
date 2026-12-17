@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.1 (2026-12-17)
+
+No library code changes; the `pqwire` package is the same as 1.0.0.
+
+* `deploy/nginx-hybrid-tls.conf`: `ssl_protocols TLSv1.3` and
+  `ssl_ecdh_curve X25519MLKEM768` moved to the `http` level. nginx picks the TLS version
+  from the default server before it reads the SNI name, so in 1.0.0 the catch-all server
+  still accepted TLS 1.2. If you copied the 1.0.0 example, move those two lines the same
+  way and reload nginx. CI now builds nginx with OpenSSL 3.5 and checks that the hybrid
+  group is negotiated, TLS 1.2 is refused and unknown host names are refused.
+* `coverage` added to the `dev` extra, with a coverage floor checked in CI.
+* Release tags are now signed.
+
 ## 1.0.0 (2026-12-07)
 
 First release as `pqwire`.
